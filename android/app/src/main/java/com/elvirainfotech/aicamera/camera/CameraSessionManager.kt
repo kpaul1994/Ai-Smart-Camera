@@ -1,6 +1,7 @@
 package com.elvirainfotech.aicamera.camera
 
 import android.content.Context
+import android.os.Build
 import android.os.PowerManager
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -36,6 +37,7 @@ class CameraSessionManager(
         get() = sessionCounter.get()
 
     fun currentThermalLevel(): ThermalLevel {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ThermalLevel.NONE
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         return when (pm.currentThermalStatus) {
             PowerManager.THERMAL_STATUS_LIGHT -> ThermalLevel.LIGHT
