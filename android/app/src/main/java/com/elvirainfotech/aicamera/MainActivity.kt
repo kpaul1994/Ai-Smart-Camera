@@ -6,40 +6,62 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.activity.viewModels
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.elvirainfotech.aicamera.analysis.GuidanceMode
+import com.elvirainfotech.aicamera.analysis.TipCode
+import com.elvirainfotech.aicamera.camera.CameraSessionManager
+import com.elvirainfotech.aicamera.ui.CameraViewModel
 import com.elvirainfotech.aicamera.ui.screens.CameraAccessScreen
 import com.elvirainfotech.aicamera.ui.screens.LiveCameraScreen
 import com.elvirainfotech.aicamera.ui.screens.PhotoSetScreen
 import com.elvirainfotech.aicamera.ui.screens.ReviewShotScreen
 import com.elvirainfotech.aicamera.ui.theme.ElviraCameraTheme
 import com.elvirainfotech.aicamera.ui.theme.ElviraColors
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: CameraViewModel by viewModels()
+    private lateinit var sessionManager: CameraSessionManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sessionManager = CameraSessionManager(applicationContext)
         enableEdgeToEdge()
+
         setContent {
             ElviraCameraTheme {
                 val navController = rememberNavController()
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
                 var hasPermission by remember {
                     mutableStateOf(
                         ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
@@ -48,8 +70,6 @@ class MainActivity : ComponentActivity() {
                 }
                 var deniedOnce by remember { mutableStateOf(false) }
                 var permanentlyDenied by remember { mutableStateOf(false) }
-                var activeMode by remember { mutableStateOf(GuidanceMode.AUTO) }
-                var tipsMuted by remember { mutableStateOf(false) }
 
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission()
@@ -88,6 +108,12 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
+                // Notify ViewModel on orientation change for Match reference alignment check
+                val orientation = LocalConfiguration.current.orientation
+                LaunchedEffect(orientation) {
+                    viewModel.onOrientationChanged(orientation)
+                }
+
                 NavHost(
                     navController = navController,
                     startDestination = if (hasPermission) "camera" else "access",
@@ -108,46 +134,108 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable("camera") {
+                        var bindTrigger by remember { mutableIntStateOf(0) }
+                        var focusPoint by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+
+                        LaunchedEffect(focusPoint) {
+                            if (focusPoint != null) {
+                                delay(1200L)
+                                focusPoint = null
+                            }
+                        }
+
+                        val hasActiveTip = uiState.visibleTip != TipCode.NONE &&
+                            (uiState.mode == GuidanceMode.GUIDED || uiState.mode == GuidanceMode.MATCH) &&
+                            !uiState.tipsMuted
+
+                        val guidanceText = when {
+                            hasActiveTip -> uiState.visibleTip.message ?: "1×"
+                            uiState.mode == GuidanceMode.AUTO -> "1×"
+                            uiState.mode == GuidanceMode.GUIDED -> if (uiState.tipsMuted) "Tips muted" else "1×"
+                            uiState.mode == GuidanceMode.MATCH ->
+                                if (uiState.activeReference != null) "Match the outline" else "Select a reference"
+                            else -> "1×"
+                        }
+
                         LiveCameraScreen(
-                            mode = activeMode,
-                            guidanceText = when (activeMode) {
-                                GuidanceMode.AUTO -> "1×"
-                                GuidanceMode.GUIDED -> if (tipsMuted) "Tips muted" else "1×"
-                                GuidanceMode.MATCH -> "Match the outline"
-                            },
-                            hasActiveReference = false,
-                            tipsMuted = tipsMuted,
-                            captureBusy = false,
+                            mode = uiState.mode,
+                            guidanceText = guidanceText,
+                            hasActiveTip = hasActiveTip,
+                            hasActiveReference = uiState.activeReference != null,
+                            tipsMuted = uiState.tipsMuted,
+                            captureBusy = uiState.captureBusy,
+                            setCount = uiState.captures.size,
+                            cameraError = uiState.cameraError,
+                            noticeMessage = uiState.noticeMessage,
                             cameraPreviewContent = {
-                                Box(
-                                    modifier = Modifier.fillMaxSize().background(ElviraColors.Background),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "CameraX PreviewView binds here on physical device",
-                                        color = ElviraColors.TextSecondary,
-                                    )
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    key(bindTrigger) {
+                                        AndroidView(
+                                            modifier = Modifier.fillMaxSize(),
+                                            factory = { ctx ->
+                                                PreviewView(ctx).apply {
+                                                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                                                    setOnTouchListener { view, event ->
+                                                        if (event.action == MotionEvent.ACTION_UP) {
+                                                            focusPoint = event.x to event.y
+                                                            sessionManager.tapToFocus(this, event.x, event.y)
+                                                            view.performClick()
+                                                        }
+                                                        true
+                                                    }
+                                                    sessionManager.bindRearCamera(
+                                                        lifecycleOwner = lifecycleOwner,
+                                                        previewView = this,
+                                                        analyzer = { proxy ->
+                                                            viewModel.onFrameAnalyzed(proxy, sessionManager)
+                                                        },
+                                                        onError = { msg -> viewModel.onCameraError(msg) },
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+
+                                    focusPoint?.let { (fx, fy) ->
+                                        val halfPx = with(LocalDensity.current) { 28.dp.toPx() }
+                                        Box(
+                                            modifier = Modifier
+                                                .offset {
+                                                    IntOffset(
+                                                        (fx - halfPx).roundToInt(),
+                                                        (fy - halfPx).roundToInt(),
+                                                    )
+                                                }
+                                                .size(56.dp)
+                                                .border(2.dp, ElviraColors.MintAccent, CircleShape),
+                                        )
+                                    }
                                 }
                             },
-                            onModeChange = { activeMode = it },
-                            onShutter = { navController.navigate("review") },
+                            onModeChange = { viewModel.setMode(it) },
+                            onShutter = {
+                                viewModel.capturePhoto(sessionManager) {
+                                    navController.navigate("review")
+                                }
+                            },
                             onOpenSet = { navController.navigate("set") },
-                            onTipsToggle = { tipsMuted = !tipsMuted },
+                            onTipsToggle = { viewModel.toggleTipsMuted() },
+                            onDismissTip = { viewModel.dismissTip() },
+                            onClearReference = { viewModel.clearReference() },
+                            onRetryCamera = {
+                                viewModel.clearCameraError()
+                                bindTrigger++
+                            },
                         )
                     }
                     composable("review") {
+                        val review = uiState.reviewCapture
                         ReviewShotScreen(
-                            blurFlagged = false,
-                            previewContent = {
-                                Box(
-                                    modifier = Modifier.fillMaxSize().background(ElviraColors.Surface),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("Saved original JPEG preview", color = ElviraColors.TextSecondary)
-                                }
-                            },
+                            imagePath = review?.finalFilePath,
+                            blurFlagged = review?.blurFlagged == true,
                             onUseAsReference = {
-                                activeMode = GuidanceMode.MATCH
+                                viewModel.useReviewAsReference()
                                 navController.popBackStack("camera", false)
                             },
                             onKeepPhoto = { navController.popBackStack("camera", false) },
@@ -156,20 +244,29 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("set") {
                         PhotoSetScreen(
-                            captures = emptyList(),
-                            selectedIds = emptySet(),
-                            activeReferenceId = null,
-                            exportStatusMessage = null,
-                            failedCount = 0,
-                            onToggleSelect = {},
-                            onSaveCopies = {},
-                            onRetryFailed = {},
+                            captures = uiState.captures,
+                            selectedIds = uiState.selectedIds,
+                            activeReferenceId = uiState.activeReference?.captureId,
+                            exportBusy = uiState.exportBusy,
+                            exportStatusMessage = uiState.exportStatusMessage,
+                            failedCount = uiState.failedExportCount,
+                            onToggleSelect = { viewModel.toggleSelect(it) },
+                            onSelectAll = { viewModel.selectAll() },
+                            onSaveCopies = { viewModel.saveCopies() },
+                            onRetryFailed = { viewModel.retryFailedExports() },
                             onAddAnotherPhoto = { navController.popBackStack("camera", false) },
-                            onDeleteSelected = {},
+                            onDeleteSelected = { viewModel.deleteSelected() },
                         )
                     }
                 }
             }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) {
+            sessionManager.release()
         }
     }
 }

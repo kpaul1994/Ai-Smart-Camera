@@ -1,5 +1,7 @@
 package com.elvirainfotech.aicamera.ui.screens
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,22 +14,31 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elvirainfotech.aicamera.data.CaptureEntity
 import com.elvirainfotech.aicamera.ui.theme.ElviraColors
+import com.elvirainfotech.aicamera.ui.util.BitmapLoader
 
 @Composable
 fun PhotoSetScreen(
     captures: List<CaptureEntity>,
     selectedIds: Set<String>,
     activeReferenceId: String?,
+    exportBusy: Boolean,
     exportStatusMessage: String?,
     failedCount: Int,
     onToggleSelect: (String) -> Unit,
+    onSelectAll: () -> Unit,
     onSaveCopies: () -> Unit,
     onRetryFailed: () -> Unit,
     onAddAnotherPhoto: () -> Unit,
@@ -42,53 +53,60 @@ fun PhotoSetScreen(
             .safeDrawingPadding(),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp),
         ) {
             Text(
                 text = "Set of ${captures.size}",
                 color = ElviraColors.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .semantics { heading() },
             )
+            if (captures.isNotEmpty() && selectedIds.size < captures.size) {
+                TextButton(
+                    onClick = onSelectAll,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text("Select all", color = ElviraColors.MintText, fontSize = 13.sp)
+                }
+            }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(captures, key = { it.captureId }) { capture ->
-                val isSelected = capture.captureId in selectedIds
-                val isRef = capture.captureId == activeReferenceId
-                Box(
-                    modifier = Modifier
-                        .aspectRatio(1f)
-                        .background(ElviraColors.Surface, RoundedCornerShape(10.dp))
-                        .border(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) ElviraColors.MintAccent else ElviraColors.SurfaceRaised,
-                            shape = RoundedCornerShape(10.dp),
-                        )
-                        .clickable { onToggleSelect(capture.captureId) }
-                        .semantics { selected = isSelected }
-                        .padding(10.dp),
-                ) {
-                    if (isRef) {
-                        Text(
-                            text = "Reference",
-                            color = ElviraColors.MintAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.align(Alignment.BottomStart),
-                        )
-                    }
-                    Text(
-                        text = if (isSelected) "Selected" else "Shot ${capture.orderIndex + 1}",
-                        color = ElviraColors.TextSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.align(Alignment.TopEnd),
+        if (captures.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(32.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No photos in this set yet.\nTap 'Add another photo' to start shooting.",
+                    color = ElviraColors.TextSecondary,
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(captures, key = { it.captureId }) { capture ->
+                    CaptureThumbnailTile(
+                        capture = capture,
+                        isSelected = capture.captureId in selectedIds,
+                        isRef = capture.captureId == activeReferenceId,
+                        onClick = { onToggleSelect(capture.captureId) },
                     )
                 }
             }
@@ -114,12 +132,13 @@ fun PhotoSetScreen(
                     text = exportStatusMessage,
                     color = if (failedCount > 0) ElviraColors.WarnText else ElviraColors.MintText,
                     fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
 
             Button(
                 onClick = if (failedCount > 0) onRetryFailed else onSaveCopies,
-                enabled = selectedIds.isNotEmpty() || failedCount > 0,
+                enabled = !exportBusy && (selectedIds.isNotEmpty() || failedCount > 0),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -128,7 +147,11 @@ fun PhotoSetScreen(
                 ),
             ) {
                 Text(
-                    text = if (failedCount > 0) "Retry $failedCount" else "Save copies",
+                    text = when {
+                        exportBusy -> "Saving..."
+                        failedCount > 0 -> "Retry $failedCount"
+                        else -> "Save copies"
+                    },
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -143,7 +166,7 @@ fun PhotoSetScreen(
             if (selectedIds.isNotEmpty()) {
                 TextButton(
                     onClick = { showDeleteDialog = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
                     Text("Delete selected", color = ElviraColors.DangerText)
                 }
@@ -155,15 +178,18 @@ fun PhotoSetScreen(
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             containerColor = ElviraColors.Surface,
-            title = { Text("Delete local originals?", color = ElviraColors.TextPrimary) },
+            title = { Text("Delete selected photos?", color = ElviraColors.TextPrimary) },
             text = {
                 Text(
-                    "Previously exported gallery copies remain intact after local deletion.",
+                    "This removes the selected originals from this app. Any copies already saved to your gallery stay untouched.",
                     color = ElviraColors.TextSecondary,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showDeleteDialog = false; onDeleteSelected() }) {
+                TextButton(onClick = {
+                    showDeleteDialog = false
+                    onDeleteSelected()
+                }) {
                     Text("Delete", color = ElviraColors.DangerText)
                 }
             },
@@ -172,6 +198,73 @@ fun PhotoSetScreen(
                     Text("Cancel", color = ElviraColors.TextPrimary)
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun CaptureThumbnailTile(
+    capture: CaptureEntity,
+    isSelected: Boolean,
+    isRef: Boolean,
+    onClick: () -> Unit,
+) {
+    var thumb by remember(capture.finalFilePath) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(capture.finalFilePath) {
+        thumb = BitmapLoader.loadScaledBitmap(capture.finalFilePath, maxDimensionPx = 420)
+    }
+
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(ElviraColors.Surface)
+            .border(
+                width = if (isSelected) 2.5.dp else 1.dp,
+                color = if (isSelected) ElviraColors.MintAccent else ElviraColors.SurfaceRaised,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .clickable(onClick = onClick)
+            .semantics { selected = isSelected },
+    ) {
+        val loaded = thumb
+        if (loaded != null) {
+            Image(
+                bitmap = loaded.asImageBitmap(),
+                contentDescription = "Photo ${capture.orderIndex + 1}",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        if (isRef) {
+            Text(
+                text = "Reference",
+                color = ElviraColors.MintInk,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .background(ElviraColors.MintAccent, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+
+        Text(
+            text = if (isSelected) "Selected" else "#${capture.orderIndex + 1}",
+            color = if (isSelected) ElviraColors.MintInk else Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .background(
+                    if (isSelected) ElviraColors.MintAccent else Color.Black.copy(alpha = 0.65f),
+                    RoundedCornerShape(999.dp),
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }

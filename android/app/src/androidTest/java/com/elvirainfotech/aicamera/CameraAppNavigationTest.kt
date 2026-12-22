@@ -40,14 +40,21 @@ class CameraAppNavigationTest {
                 LiveCameraScreen(
                     mode = selectedMode,
                     guidanceText = "1×",
+                    hasActiveTip = false,
                     hasActiveReference = false,
                     tipsMuted = false,
                     captureBusy = false,
+                    setCount = 0,
+                    cameraError = null,
+                    noticeMessage = null,
                     cameraPreviewContent = {},
                     onModeChange = { selectedMode = it },
                     onShutter = {},
                     onOpenSet = {},
                     onTipsToggle = {},
+                    onDismissTip = {},
+                    onClearReference = {},
+                    onRetryCamera = {},
                 )
             }
         }
@@ -64,9 +71,11 @@ class CameraAppNavigationTest {
                     captures = emptyList(),
                     selectedIds = emptySet(),
                     activeReferenceId = null,
+                    exportBusy = false,
                     exportStatusMessage = null,
                     failedCount = 0,
                     onToggleSelect = {},
+                    onSelectAll = {},
                     onSaveCopies = {},
                     onRetryFailed = {},
                     onAddAnotherPhoto = {},

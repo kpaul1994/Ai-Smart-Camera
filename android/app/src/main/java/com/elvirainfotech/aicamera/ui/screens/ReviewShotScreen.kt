@@ -1,25 +1,43 @@
 package com.elvirainfotech.aicamera.ui.screens
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elvirainfotech.aicamera.ui.theme.ElviraColors
+import com.elvirainfotech.aicamera.ui.util.BitmapLoader
 
 @Composable
 fun ReviewShotScreen(
+    imagePath: String?,
     blurFlagged: Boolean,
-    previewContent: @Composable BoxScope.() -> Unit,
     onUseAsReference: () -> Unit,
     onKeepPhoto: () -> Unit,
     onRetake: () -> Unit,
 ) {
+    var bitmap by remember(imagePath) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(imagePath) {
+        bitmap = if (imagePath != null) {
+            BitmapLoader.loadScaledBitmap(imagePath, maxDimensionPx = 1440)
+        } else {
+            null
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -35,11 +53,29 @@ fun ReviewShotScreen(
                 color = ElviraColors.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() },
             )
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            previewContent()
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            val loaded = bitmap
+            if (loaded != null) {
+                Image(
+                    bitmap = loaded.asImageBitmap(),
+                    contentDescription = "Captured product photo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                CircularProgressIndicator(color = ElviraColors.MintAccent)
+            }
+
             if (blurFlagged) {
                 Text(
                     text = "This shot looks slightly soft. You can keep it or retake without losing it.",

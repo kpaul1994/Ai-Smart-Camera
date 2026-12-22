@@ -99,6 +99,17 @@ class CameraSessionManager(
         }, ContextCompat.getMainExecutor(context))
     }
 
+    @androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
+    fun applyExposureCompensation(targetEv: Int): Boolean {
+        val camera = activeCamera ?: return false
+        return Camera2CapabilityAdapter.applyExposureCompensationSafely(camera, targetEv)
+    }
+
+    fun currentEvIndex(): Int {
+        val camera = activeCamera ?: return 0
+        return runCatching { camera.cameraInfo.exposureState.exposureCompensationIndex }.getOrDefault(0)
+    }
+
     fun tapToFocus(previewView: PreviewView, x: Float, y: Float) {
         val camera = activeCamera ?: return
         val point = previewView.meteringPointFactory.createPoint(x, y)
