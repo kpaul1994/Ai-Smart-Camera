@@ -1,0 +1,223 @@
+# MASTER BUILD PROMPT: Elvira Infotech — AI Camera Android MVP (Private Beta)
+
+## 1. Mission & Product Context
+Build a complete, production-grade, **offline-first native Android application** in **Kotlin** for **Elvira Infotech**.
+
+- **Target User & Use Case:** Small online sellers in India (initially photographing fabrics, apparel, and homeware without a studio, accounts, or manual camera knowledge). The primary reference test case is photographing **10 colour variants of a Kidollo swaddle** (both full product views and fabric close-ups) with consistent framing/angle/scale and faithful, unshifted product colours across variants.
+- **Core Value:** Allow a seller to capture consistent product photos using automatic + silent camera adjustments, optional single-line quiet framing/lighting guidance, a reusable UI-layer reference outline for matching subsequent variants, local set management, and selective gallery export—all completely offline.
+
+---
+
+## 2. Hard Constraints & Explicit Exclusions (Strict Contract)
+1. **100% Offline & Local-Only:**
+   - Zero runtime network dependency. No cloud APIs, no GPT/LLM APIs, no accounts, no user login, no photo uploads, no shared training uploads, no analytics SDKs, and no cloud backup.
+   - Explicitly exclude private app-local photos and the Room database from Android Auto Backup (`android:allowBackup="false"` and explicit `fullBackupContent` / `dataExtractionRules` exclusions).
+   - Diagnostics/logs must remain local only and must never include image content, precise location, or personal identifiers.
+2. **No Fakes in Production:**
+   - Use real rear camera capture (`CameraX` + `Camera2` adapter), real local JPEG storage, and real Room persistence.
+   - Simulated photos, fake frames, or fixture data belong in `@Preview` or debug/unit tests **only**. Never ship sample photography or the reference UX boards in production controls or release builds.
+3. **Preserve Seller Originals & True Colours:**
+   - Never bake, blend, or render the reference outline overlay into saved JPEG files.
+   - Matching a reference is for **framing, angle, and scale only**—never copy or transfer the reference's colour, tint, or brightness profile onto another product variant (e.g., cream vs. dark blue fabric must retain their true distinct colours).
+   - Never overwrite a previous original on retake or failed capture.
+4. **Keep Capture Always Available:**
+   - A shutter tap must execute immediately using the last stable camera configuration. Slow preview analysis, guidance tips, or low confidence must **never** block or delay the shutter.
+5. **Explicit MVP Exclusions (Do NOT build):**
+   - No iOS code, no video recording, no AI Director, no voice coaching (keep voice off), no custom ML model training, no cloud backup, no accounts, no billing/subscriptions, no advanced batch editing, no marketplace integrations, no public Play Store publishing, no paid marketing hooks.
+6. **Conditional Hardware Features:**
+   - Manual ISO/shutter speed, HDR, Night mode, and burst capture are **conditional**: probe per-lens hardware support first and isolate them behind a verified `Camera2` adapter. Basic automatic capture with safe fallback is **mandatory** on every device.
+7. **Engineering Hygiene:**
+   - Keep signing credentials outside the repository.
+   - Never fabricate test results, build outputs, or device metrics. If a physical device or SDK tool is unavailable in your environment, implement complete code and unit/Compose tests and clearly mark hardware-only checks as pending/blocked.
+
+---
+
+## 3. Tech Stack & Module Architecture
+- **Language & Build:** Kotlin, Gradle Kotlin DSL (`build.gradle.kts`) with version catalog (`libs.versions.toml`) and pinned stable compatible versions.
+- **UI:** Jetpack Compose (Material 3), Navigation Compose, Lifecycle-aware ViewModels + `StateFlow`.
+- **Camera:** CameraX (`Preview`, `ImageCapture`, `ImageAnalysis`) for standard capture + an isolated `Camera2` interop/adapter (`Camera2CameraControl` / `CameraCharacteristics`) for verified per-lens capability probing and bounded manual/exposure adjustments.
+- **Data:** Room (`PhotoSet`, `Capture`, `DeviceProfile`, `Preferences`, `ExportReceipt`).
+- **Inference / Analysis:** Pure Kotlin scene rules engine + lightweight frame analysis (optional bundled licensed LiteRT model only if needed; start with deterministic testable rules on luminance, highlight clipping, motion, blur/sharpness, and subject region).
+- **Single `:app` module package structure:**
+  - `ui` (6 screens, theme, accessible components, ViewModels, navigation)
+  - `camera` (CameraX lifecycle owner, `Camera2` adapter, capability probe, tap-to-focus, shutter queue)
+  - `analysis` (pure Kotlin decision engine, `ImageAnalysis` analyzer, prompt timing state machine, thermal monitor)
+  - `data` (Room entities/DAOs/DB, atomic temp-to-final JPEG repository, startup crash reconciliation)
+  - `export` (Android version-aware `MediaStore` shared-media exporter, per-item receipt tracking, partial retry)
+
+---
+
+## 4. Visual Design System, Layout & Accessibility
+- **Theme & Palette:**
+  - Dark camera surround background: deep dark teal-charcoal (e.g., `#0E2427` / `#0F2629`).
+  - Surface / card variants: `#142F33` / `#19393E`.
+  - Primary accent (Mint): `#98F0CE` (with high-contrast dark text `#0A221D` on mint pill buttons, and mint text `#7EE3BE` for active guidance/scale indicators).
+  - High-contrast white circular shutter button (`#FFFFFF`) with an outer dark-gap + white ring border, reachable comfortably with **one hand** in portrait.
+  - Primary text `#FFFFFF`, secondary text `#C7D6D8`.
+- **Responsive Layout:**
+  - Design for a **360 dp width portrait** viewport first, and adapt cleanly for **landscape** orientation (side control rail in landscape so preview remains unobstructed).
+  - Keep all interactive controls clear of Android system bars (edge-to-edge with `WindowInsets` / `safeDrawingPadding`).
+- **Accessibility (Mandatory Test `A08`):**
+  - All touch targets **≥ 48 dp**.
+  - Mode selection (`Auto`, `Guided`, `Match`) must use **visible text labels as well as colour/highlight**—never colour alone.
+  - Provide complete **TalkBack** `contentDescription`s, semantic headings/roles, and live-region/polite announcements limited to meaningful state changes (never spam screen readers on every analysis frame).
+  - Support **large font scaling (`fontScale >= 1.3–2.0`)** without text clipping or overlapping controls.
+- **System Back & Interruption Rules:**
+  - System Back from **Review** returns to the active set / preview without discarding saved work.
+  - System Back from **Photo set** restores the live preview.
+  - System Back from **Live preview** closes the camera cleanly and retains all saved work.
+  - Recheck camera permission on `ON_RESUME`.
+  - If the camera is already held by another app, display: `"Camera unavailable. Close the other app and try again."` with a retry option.
+
+---
+
+## 5. Six Connected Screens (`F01–F06` / `S01–S06`)
+
+### F01 / S01 — Camera Access (`Camera access`)
+- **UI Layout:** Top header `"Camera access"`; centred headline `"Take product photos"`; body `"Allow camera access to see the live preview."` and `"Photos stay on this phone."`; full-width mint pill button `"Continue"`; text button `"Maybe later"`.
+- **States & Behaviour:**
+  - Tapping **Continue** triggers the Android runtime `CAMERA` permission request.
+  - Tapping **Maybe later** exits the onboarding flow cleanly (or shows a non-looping explanation state with exit/retry).
+  - If permission is **denied** or **permanently denied**, show clear recovery actions: **Retry** (when rationale is allowed), **Open Settings** (deep link to app details settings), or **Exit**. **Never auto-loop the system permission dialog.**
+  - When the user grants permission in Settings and returns to the app, `ON_RESUME` detects the granted permission and opens the Live Preview immediately (in the last selected mode, falling back to `Auto` if a previously active reference is missing).
+
+### F02 / S02 — Auto Mode (`Auto` — Default Start Screen)
+- **UI Layout:** Top header `"Auto"`; large rear-camera preview window; below preview: `"1×"` indicator (or brief tap-to-focus ring inside preview on tap); mode switcher row `"Auto  Guided  Match"` with `"Auto"` visibly selected; bottom bar with `"Set"` (left), large white circular **Shutter** (centre), `"Tips"` (right).
+- **States & Behaviour:**
+  - Bind rear camera preview and `ImageCapture` to active lifecycle (only one camera owner per active screen; release previous session before switching paths).
+  - **Tap-to-focus:** Tapping on the preview triggers AF/AE metering at the tapped coordinates and briefly renders a focus ring.
+  - **Silent adjustments:** Runs scene analysis quietly in the background and applies supported bounded camera settings without displaying nagging prompts.
+  - **Non-blocking Shutter:** Tapping the shutter immediately captures a photo even if analysis is slow or busy. Guard against duplicate rapid taps until the capture request hands off; clear busy state cleanly on any error.
+  - Tapping **Set** opens **F06 Photo set**.
+
+### F03 / S03 — Guided Mode (`Guided`)
+- **UI Layout:** Top header `"Guided"`; live rear preview; below preview: **one short actionable suggestion** in mint text (e.g., `"Move closer"`), replacing the `1×` slot; mode switcher `"Auto  Guided  Match"`; bottom bar `"Set"`, Shutter, `"Tips"`.
+- **States & Behaviour:**
+  - Displays **at most one suggestion at a time** (never stack tips).
+  - Suggestion clears automatically once the issue resolves.
+  - Tapping `"Tips"` mutes/unmutes guidance tips (or dismisses the current tip). **Dismissed/ignored advice must not repeat during the same unchanged scene.**
+  - Tapping `Match` when no reference exists offers to capture/pick a reference (or prompts the user cleanly via `Auto` / `Set`).
+  - Shutter remains fully active and unblocked while any tip is visible.
+
+### F04 / S04 — Review Shot (`Review shot`)
+- **UI Layout:** Top header `"Review shot"`; large preview of the newly captured JPEG (read from private storage); optional non-blocking warning banner if likely blur/exposure issue is detected (never forces a retake); bottom actions: full-width mint pill `"Use as reference"`, secondary button `"Keep photo"`, secondary button `"Retake"`.
+- **States & Behaviour:**
+  - **Use as reference:** Sets this capture's `captureId` as `activeReferenceId` on the current `PhotoSet` (pointer only, no duplicate file) and navigates to **F05 Match**.
+  - **Keep photo:** Keeps capture in the current `PhotoSet` and returns to Live Preview.
+  - **Retake:** Returns to camera to shoot a new attempt. **Crucial:** A retake creates a **new `captureId` and new JPEG file**; the previous original remains intact in storage until explicitly deleted by the user. A failed retake never overwrites or deletes the prior file.
+
+### F05 / S05 — Match Reference (`Match reference`)
+- **UI Layout:** Top header `"Match reference"`; live rear preview overlaid with a **translucent / dashed white outline guide** derived from the active reference (rendered strictly in the Compose UI layer); below preview in mint text: `"Match the outline"` (or lighting/framing guidance if needed); mode switcher `"Auto  Guided  Match"`; bottom bar `"Set"`, Shutter, `"Tips"`.
+- **States & Behaviour:**
+  - Overlay maps accurately to the preview crop and current device orientation.
+  - **Recheck/reset alignment** when device orientation rotates or the active lens changes.
+  - Provide controls to **replace or remove/clear** the active reference.
+  - **Missing reference fallback:** If the active reference was deleted or its file is missing, immediately clear the guide and return/fallback to **Auto** with an option to choose or shoot a new reference.
+  - Moving to a different lighting environment triggers a fresh lighting check that the seller can dismiss and still take the shot.
+  - **Never** include the dashed guide in saved JPEGs, and **never** alter product colour to match the reference photo.
+
+### F06 / S06 — Photo Set & Selective Export (`Set of N`)
+- **UI Layout:** Top header `"Set of N"` (plus access to switch/view recent local sets and empty-set state); horizontal/grid thumbnail strip of captures in the set with clear selection state (checkbox + border + TalkBack selected state); text `"{K} photos selected"` and `"Originals stay unchanged."`; primary mint pill `"Save copies"`; secondary action `"Add another photo"` (returns to `Match` if reference active, else `Auto`); plus confirmed `"Delete selected"` action.
+- **States & Behaviour:**
+  - Disable `"Save copies"` when **0 photos are selected**.
+  - Show a confirmation dialog before deleting local originals; explain clearly that **local deletion leaves previously exported gallery copies intact**. Deleting a photo that is currently the `activeReferenceId` clears the reference pointer cleanly.
+  - **Selective Export:** Export only selected originals to the device's shared Gallery (`Pictures/ElviraAICamera` or `MediaStore.Images.Media`) using the minimal permissions required by the device's Android version (e.g., `MediaStore` scoped storage with zero storage permissions on Android 10+/API 29+, and `WRITE_EXTERNAL_STORAGE` only if `minSdk < 29`).
+  - **Partial Failure & Idempotent Retry:** Track each exported item independently via `ExportReceipt`. On partial failure (e.g., low storage or interrupted write), clean up incomplete gallery entries and display exact status: `"{succeeded} of {total} saved. Retry {failed}."` (e.g., `"8 of 10 saved. Retry 2."`). Tapping Retry retries **only** the failed items and never creates duplicate copies of already-exported items.
+
+---
+
+## 6. Camera Pipeline, Pure-Kotlin Decision Engine & Prompt Policy
+
+### Processing Sequence (Camera Control Loop)
+1. On camera bind, inspect `CameraCharacteristics` for the active rear lens (`deviceId`, `lens`, exposure compensation bounds, ISO/shutter support, autofocus modes, CameraX extensions availability) and cache in `DeviceProfile` (refresh on OS/app update). Start with native automatic exposure (`AE`) and continuous autofocus (`CAF`).
+2. Attach `ImageAnalysis` with `STRATEGY_KEEP_ONLY_LATEST` on a background executor using reduced-resolution frames. **Always close `ImageProxy` inside a `finally` block.** Drop stale frames and ignore results from earlier camera sessions or lenses (`sessionId` check).
+3. Compute lightweight per-frame metrics (separating the subject region—centre or last tap-to-focus ROI—from the background):
+   - Subject mean luminance & overall frame brightness
+   - Highlight clipping percentage (specular glare / blown whites)
+   - Subject/camera motion & frame-to-frame delta
+   - Blur / edge sharpness score
+   - Device stability & Android `PowerManager` thermal status
+4. Pass metrics + capability flags + active mode + current exposure + active reference into a **pure Kotlin `DecisionEngine.evaluate(input: SceneInput): DecisionOutput`** function (100% unit-testable with zero Android framework dependencies):
+   - **Motion detected:** Suppress coaching tips; prefer shorter tested exposure time if light and lens capabilities permit (accepting higher ISO/noise over motion blur); use `CAF`. Fall back to native auto if unsupported.
+   - **Uneven lighting / Backlight / Fabric in shadow:** Meter for subject region; apply bounded exposure adjustment if supported without blowing critical highlights. If subject detail remains hidden, suggest `"Move the fabric out of the shadow."` or `"Turn towards the light."`
+   - **Reflective item / Glare (e.g., label on bottle):** Detect bright clipped regions on subject; avoid auto flash if it worsens glare; suggest `"Turn the bottle slightly."`
+   - **Small / distant product (or reference framing mismatch):** Compare subject framing/scale against reference target when detection is reliable; if too small, suggest `"Move closer."` If edge/subject detection confidence is low, keep the manual outline and do not emit unreliable framing tips.
+   - **Dark / low-light static scene:** Use verified supported Night extension or longer bounded exposure **only** when device/subject are stationary; show `"Hold steady"` while stability is needed.
+   - **Heat (`THERMAL_STATUS_MODERATE` or higher) or slow device:** Drop stale frames, reduce analysis frequency, pause optional processing, and retain basic preview + capture.
+   - **Restricted or rejected adjustment:** Check next frame; if confidence falls or the camera rejects an adjustment, revert to native automatic control and suppress that failing path for the rest of the session.
+
+### Prompt Timing State Machine (Configurable Defaults)
+Implement a deterministic, clock-injectable (`Clock` / fake-clock testable) `PromptPolicy` engine:
+- **Initial sample rate:** `5` samples/second (`200 ms` interval), scaled down automatically under thermal pressure or static idle scenes.
+- **Show threshold:** Issue must persist stably for **`800 ms`** before showing a tip.
+- **Priority order:** Severe blur / motion / lost highlight detail takes priority over composition/framing tips. Show **only 1 tip** at a time.
+- **Clear threshold:** Clear the visible tip after **`500 ms`** of measured improvement.
+- **Cooldown:** Wait **`4,000 ms` (4 seconds)** after a tip clears/dismisses before displaying another suggestion.
+- **Suppression:** If the user dismisses or mutes a tip—or ignores it while the scene remains unchanged—suppress repeating that advice until the scene changes significantly.
+- **Immediate cancellation:** Cancel stale tips immediately if capture is busy, subject starts moving rapidly, or analysis confidence drops.
+
+---
+
+## 7. Room Database, Atomic Storage & Crash Recovery
+
+### Room Entities (Minimum Required Schema)
+1. **`DeviceProfileEntity`:** `profileKey` (model + OS + cameraId), `model`, `osVersion`, `cameraId`, `lensFacing`, `exposureRangeJson`, `supportedModesJson`, `verifiedExceptionsJson`, `updatedAt`.
+2. **`PhotoSetEntity`:** `setId` (UUID), `title`, `createdAt`, `updatedAt`, `activeReferenceId` (nullable FK/pointer to `CaptureEntity.captureId`—never store a duplicate JPEG), `isArchived`.
+3. **`CaptureEntity`:** `captureId` (UUID), `parentSetId` (FK), `orderIndex`, `tempFilePath`, `finalFilePath`, `orientationDegrees`, `widthPx`, `heightPx`, `capturedAt`, `requestedExposureJson` (nullable), `actualExposureJson` (nullable), `blurFlagged` (Boolean), `status` (`WRITING_TEMP`, `READY`, `FAILED`, `DELETED`).
+4. **`PreferencesEntity`:** `id` (singleton), `lastGuidanceMode` (`AUTO` default), `tipsMuted` (Boolean), `timingsConfigJson`, `sharedTrainingConsent` (Boolean, **strictly `false` by default** and unused in MVP).
+5. **`ExportReceiptEntity`:** `receiptId`, `exportBatchId`, `captureId`, `mediaStoreUri` (nullable), `status` (`PENDING`, `SUCCEEDED`, `FAILED`), `errorMessage` (nullable), `exportedAt`.
+
+### Atomic Capture & Startup Reconciliation Flow
+1. On shutter tap: check camera readiness. If not ready, show busy state / retry without crashing.
+2. Generate unique `captureId` and write JPEG to a **temporary file** in `context.filesDir/captures_tmp/{captureId}.tmp.jpg`. Record `WRITING_TEMP` in Room.
+3. Verify readability (`BitmapFactory.Options` `inJustDecodeBounds = true` + valid non-zero dimensions + readable EXIF orientation).
+4. If unreadable or storage fails (`IOException` / `ENOSPC`): delete temp file, mark/remove failed temp record, and show `"Photo could not be saved. Free up space and try again."` Never display success before verification.
+5. On verification pass: atomically move/rename to `context.filesDir/captures/{captureId}.jpg`, update Room `CaptureEntity` to `READY` with `finalFilePath`, and navigate to **F04 Review**.
+6. **Startup Reconciliation:** On `Application` / repository initialization, inspect all `WRITING_TEMP` records and files in `captures_tmp/` and `captures/`:
+   - If a valid readable JPEG exists for a `WRITING_TEMP` record, recover and promote it to `READY`.
+   - Delete incomplete/corrupted temp files and orphaned unindexed temp artifacts.
+   - Ensure `activeReferenceId` on every `PhotoSet` still points to an existing `READY` capture; otherwise clear it.
+
+---
+
+## 8. Documentation, Automated Tests & Acceptance Criteria (`A01–A08`)
+
+Create and maintain the following project docs alongside code:
+- `docs/DECISIONS.md` (provisional `applicationId`, `minSdk`—recommend API 26+, `targetSdk`—latest stable, dependency versions & rationale, unavailable detection features documented).
+- `docs/TRACE.md` (mapping `F01–F06` to screens/classes and `A01–A08` to automated + manual test cases).
+- `docs/DESIGN.md` (spacing, typography, dark/mint/white contrast, 360 dp portrait + landscape layouts, >=48 dp targets, all empty/busy/denied/error states).
+- `docs/QA.md` (test matrix template and recorded results for `A01–A08`).
+- `STATUS.md` (updated after each stage with changed paths, commands run, results, evidence, blockers, and next action).
+
+### Automated Test Suite to Implement
+1. **Unit Tests (`src/test`):**
+   - `DecisionEngineTest`: repeatable fixtures for motion, backlight/shadow, reflective glare, static low light, unsupported camera controls, low confidence, thermal throttling, and fallback to native auto.
+   - `PromptPolicyTest`: fake-clock verification of 5 Hz sampling, 800 ms show delay, 500 ms improvement clear, 4,000 ms cooldown, dismissal suppression, and immediate cancellation on motion.
+   - `CaptureRecoveryTest`: temp-write interruption recovery, corrupted/unreadable file cleanup, low-storage failure preservation of old originals, retake creating new ID without overwriting prior capture, active-reference deletion clearing pointer.
+   - `ExportRetryTest`: partial export failure reporting `"8 of 10 saved. Retry 2."` and retrying only failed items without creating duplicates.
+2. **Compose UI & Navigation Tests (`src/androidTest`):**
+   - Verify all 6 screens, mode switching (`Auto`/`Guided`/`Match`), zero-selection disabled export, confirmation dialog on delete, System Back preserving saved work, TalkBack semantics, and large-text layout integrity.
+3. **Physical-Device Acceptance Checklist (`A01–A08`):**
+   - `A01`: Deny permission twice -> open Settings -> grant -> resume -> opens preview with no loop/crash.
+   - `A02`: Airplane mode -> take 30 consecutive photos including portrait/landscape rotations -> all originals distinct, readable, correctly oriented.
+   - `A03`: Guided tip triggered & dismissed, shutter tapped during slow analysis -> no stacked/repeated tips in same scene, immediate capture, guide absent in saved file.
+   - `A04`: Photograph 10 fabric variants (light + dark) using one saved reference -> restart app -> set & reference persist, guide excluded from exports, no reference colour transfer.
+   - `A05`: Retake a photo, delete its active reference, select a replacement -> prior original preserved, no stale guide remains.
+   - `A06`: Simulate low storage, interrupted write, partial export -> no false success, prior originals survive, retry creates zero duplicates.
+   - `A07`: Restricted lens (no manual ISO/Night) + 15-minute repeated capture session -> no unsupported command or crash; log thermal state, battery, and capture latency.
+   - `A08`: TalkBack, large text, portrait & landscape -> all primary actions identifiable, reachable, and non-overlapping.
+
+---
+
+## 9. Step-by-Step Execution Order
+Execute sequentially and verify builds (`./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`) at every milestone:
+1. **Stage 1:** Workspace check, `docs/DECISIONS.md`, `docs/TRACE.md`.
+2. **Stage 2:** Full 6-screen design spec in `docs/DESIGN.md` (states, accessibility, error/recovery paths).
+3. **Stage 3:** Buildable Kotlin Gradle project, Compose UI for all 6 screens, ViewModels, navigation, and package structure (`ui`, `camera`, `analysis`, `data`, `export`).
+4. **Stage 4:** Permission flow (`F01`), rear camera lifecycle binding (`CameraX`), tap-to-focus, orientation, and non-blocking shutter capture.
+5. **Stage 5:** Room database, atomic temp JPEG + decode verification, startup crash reconciliation, and backup exclusions.
+6. **Stage 6:** Pure-Kotlin `DecisionEngine`, `Camera2` capability/manual adapter, `ImageAnalysis` pipeline, thermal throttling, and unit test fixtures.
+7. **Stage 7:** `Guided` prompt timing state machine (fake-clock tested) + `Match` UI-layer reference overlay (crop/rotation mapped, zero colour transfer).
+8. **Stage 8:** `PhotoSet` multi-select, confirmed delete, `MediaStore` export, per-item receipts, and partial-failure retry.
+9. **Stage 9:** Complete unit tests, Compose UI tests, `docs/QA.md`, and run `connectedDebugAndroidTest` + `A01–A08` on physical phones.
+10. **Stage 10:** Debug APK build verification (`:app:assembleDebug`), SHA-256 checksum, release/rollback instructions, licence inventory, and final `STATUS.md` handoff summary (prepare release-signed APK only when external signing config is supplied).

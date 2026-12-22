@@ -1,0 +1,6 @@
+{
+  "name": "Elvira AI Camera MVP",
+  "description": "Offline-first product photography camera MVP with Auto, Guided, and Match modes, pure-Kotlin DecisionEngine & PromptPolicy, local Room-equivalent storage, selective export retry, and full native Kotlin Android project.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}

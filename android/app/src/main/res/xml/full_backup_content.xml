@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="captures/" />
+    <exclude domain="file" path="captures_tmp/" />
+    <exclude domain="database" path="elvira_camera.db" />
+    <exclude domain="database" path="elvira_camera.db-wal" />
+    <exclude domain="database" path="elvira_camera.db-shm" />
+</full-backup-content>

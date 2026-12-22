@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-teal-canvas: #0E2427;
+  --color-teal-deep: #09191B;
+  --color-teal-surface: #142F33;
+  --color-teal-raised: #19393E;
+  --color-teal-border: #22484E;
+  --color-mint-accent: #98F0CE;
+  --color-mint-text: #7EE3BE;
+  --color-mint-ink: #0A221D;
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #C7D6D8;
+  --color-text-muted: #8FA8AC;
+  --color-warn-bg: #3D2E14;
+  --color-warn-text: #F7D488;
+  --color-danger-bg: #3D1D22;
+  --color-danger-text: #F5A3AE;
+
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #09191B;
+    color: #FFFFFF;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid #98F0CE;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars matching dark teal palette */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #09191B;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #22484E;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2F5F67;
+}
