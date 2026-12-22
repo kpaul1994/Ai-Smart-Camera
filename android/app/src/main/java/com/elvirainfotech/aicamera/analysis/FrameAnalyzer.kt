@@ -42,8 +42,12 @@ class FrameAnalyzer {
 
         var centerSum = 0f
         var centerCount = 0
+        var centerDarkCount = 0
+        var centerBrightCount = 0
         var borderSum = 0f
         var borderCount = 0
+        var borderGradSum = 0f
+        var borderGradCount = 0
         var clipped = 0
         var totalSamples = 0
         var gradientSum = 0f
@@ -71,6 +75,8 @@ class FrameAnalyzer {
                     if (inCenter) {
                         centerSum += luma
                         centerCount++
+                        if (luma < 0.25f) centerDarkCount++
+                        if (luma > 0.62f) centerBrightCount++
                         centerSamples.add(luma)
                         if (x + step < width && idx + step < buffer.limit()) {
                             val right = (buffer.get(idx + step).toInt() and 0xFF) / 255f
@@ -80,6 +86,11 @@ class FrameAnalyzer {
                     } else {
                         borderSum += luma
                         borderCount++
+                        if (x + step < width && idx + step < buffer.limit()) {
+                            val right = (buffer.get(idx + step).toInt() and 0xFF) / 255f
+                            borderGradSum += abs(luma - right)
+                            borderGradCount++
+                        }
                     }
                 }
                 x += step
@@ -110,6 +121,10 @@ class FrameAnalyzer {
         val separation = abs(subjectLum - bgLum)
         val confidence = (0.45f + separation * 1.2f + (sharpness.coerceAtMost(0.5f) * 0.4f)).coerceIn(0.2f, 0.95f)
         val areaRatio = (0.28f + separation * 0.55f).coerceIn(0.18f, 0.72f)
+        val darkRatio = if (centerCount > 0) centerDarkCount.toFloat() / centerCount else 0f
+        val brightRatio = if (centerCount > 0) centerBrightCount.toFloat() / centerCount else 0f
+        val harshShadow = if (darkRatio >= 0.15f && brightRatio >= 0.15f) (darkRatio + brightRatio).coerceIn(0f, 1f) else 0f
+        val bgClutter = if (borderGradCount > 0) (borderGradSum / borderGradCount) * 2.5f else 0f
 
         return SceneMetrics(
             sessionId = sessionId,
@@ -123,6 +138,8 @@ class FrameAnalyzer {
             subjectDetectionConfidence = confidence,
             deviceStable = motion < 0.08f,
             thermalLevel = thermalLevel,
+            harshShadowScore = harshShadow,
+            backgroundClutterScore = bgClutter.coerceIn(0f, 1f),
         )
     }
 

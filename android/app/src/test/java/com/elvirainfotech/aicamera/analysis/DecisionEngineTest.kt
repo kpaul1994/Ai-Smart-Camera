@@ -66,4 +66,39 @@ class DecisionEngineTest {
         )
         assertEquals(TipCode.NONE, out.suggestedTip)
     }
+
+    @Test
+    fun harshSplitShadowSuggestsMoveFabric() {
+        val out = DecisionEngine.evaluate(
+            SceneInput(GuidanceMode.GUIDED, baseMetrics(subjectLuminance = 0.50f, harshShadowScore = 0.45f), baseCaps(), 0, null, false, 1L)
+        )
+        assertEquals(TipCode.MOVE_FABRIC_SHADOW, out.suggestedTip)
+    }
+
+    @Test
+    fun clutteredBackgroundSuggestsSimplify() {
+        val out = DecisionEngine.evaluate(
+            SceneInput(GuidanceMode.GUIDED, baseMetrics(backgroundClutterScore = 0.22f), baseCaps(), 0, null, false, 1L)
+        )
+        assertEquals(TipCode.SIMPLIFY_BACKGROUND, out.suggestedTip)
+    }
+
+    @Test
+    fun silhouetteModePreservesSkyWithoutTip() {
+        val out = DecisionEngine.evaluate(
+            SceneInput(
+                GuidanceMode.GUIDED,
+                baseMetrics(subjectLuminance = 0.25f, backgroundLuminance = 0.80f),
+                baseCaps(),
+                0,
+                null,
+                false,
+                1L,
+                preferSilhouette = true,
+            )
+        )
+        assertTrue(out.suppressGuidance)
+        assertEquals(TipCode.NONE, out.suggestedTip)
+        assertEquals(CameraActionType.REDUCE_HIGHLIGHT_EXPOSURE, out.action)
+    }
 }

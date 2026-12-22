@@ -28,6 +28,10 @@ data class CameraUiState(
     val sceneStatusLabel: String = "Analyzing scene...",
     val sceneIsAlert: Boolean = false,
     val ghostAlpha: Float = 0.25f,
+    val preferSilhouette: Boolean = false,
+    val nightSupported: Boolean = false,
+    val nightEnabled: Boolean = false,
+    val allSets: List<PhotoSetEntity> = emptyList(),
     val activeSet: PhotoSetEntity? = null,
     val captures: List<CaptureEntity> = emptyList(),
     val activeReference: CaptureEntity? = null,
@@ -63,6 +67,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var lastSceneSignature = "init"
     private var lastOrientationDegrees: Int? = null
     private val rejectedActions = mutableSetOf<CameraActionType>()
+    private var activeSetObserverJob: kotlinx.coroutines.Job? = null
 
     init {
         viewModelScope.launch {
@@ -93,11 +98,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                     mode = restoredMode,
                     tipsMuted = prefs.tipsMuted,
+                    allSets = sets.ifEmpty { listOf(activeSet) },
                     activeSet = activeSet,
                 )
             }
 
-            observeSetAndCaptures(activeSet.setId)
+            switchToSetObserver(activeSet.setId)
+        }
+    }
+
+    private fun switchToSetObserver(setId: String) {
+        activeSetObserverJob?.cancel()
+        activeSetObserverJob = viewModelScope.launch {
+            observeSetAndCaptures(setId)
         }
     }
 
@@ -109,13 +122,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             val currentSet = sets.firstOrNull { it.setId == setId } ?: _uiState.value.activeSet
             val refId = currentSet?.activeReferenceId
             val refCapture = if (refId != null) captures.firstOrNull { it.captureId == refId } else null
-            Triple(currentSet, captures, refCapture)
-        }.collect { (currentSet, captures, refCapture) ->
+            Triple(sets to currentSet, captures, refCapture)
+        }.collect { (setPair, captures, refCapture) ->
+            val (sets, currentSet) = setPair
             _uiState.update { state ->
                 val validIds = captures.map { it.captureId }.toSet()
                 val cleanedSelection = state.selectedIds.intersect(validIds)
                 val missingRefFallback = state.mode == GuidanceMode.MATCH && refCapture == null && currentSet?.activeReferenceId == null
                 state.copy(
+                    allSets = sets,
                     activeSet = currentSet,
                     captures = captures,
                     activeReference = refCapture,
@@ -125,6 +140,56 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         }
+    }
+
+    fun createNewSet() {
+        val nextNum = _uiState.value.allSets.size + 1
+        val newSet = PhotoSetEntity(
+            setId = UUID.randomUUID().toString(),
+            title = "Product set $nextNum",
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.upsertSet(newSet)
+        }
+        _uiState.update {
+            it.copy(
+                activeSet = newSet,
+                captures = emptyList(),
+                activeReference = null,
+                selectedIds = emptySet(),
+                exportStatusMessage = null,
+                failedExportCount = 0,
+                mode = GuidanceMode.AUTO,
+            )
+        }
+        switchToSetObserver(newSet.setId)
+    }
+
+    fun selectSet(setId: String) {
+        val target = _uiState.value.allSets.firstOrNull { it.setId == setId } ?: return
+        _uiState.update {
+            it.copy(
+                activeSet = target,
+                selectedIds = emptySet(),
+                exportStatusMessage = null,
+                failedExportCount = 0,
+            )
+        }
+        switchToSetObserver(setId)
+    }
+
+    fun toggleSilhouette() {
+        _uiState.update { it.copy(preferSilhouette = !it.preferSilhouette) }
+    }
+
+    fun onNightSupportDetected(supported: Boolean) {
+        _uiState.update { it.copy(nightSupported = supported) }
+    }
+
+    fun toggleNightExtension() {
+        _uiState.update { it.copy(nightEnabled = !it.nightEnabled) }
     }
 
     fun setMode(newMode: GuidanceMode) {
@@ -219,6 +284,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 activeReference = refTarget,
                 captureBusy = state.captureBusy,
                 lastStableSessionId = sessionId,
+                preferSilhouette = state.preferSilhouette,
             )
         )
 
@@ -269,6 +335,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             CameraActionType.LOW_LIGHT_LONG_EXPOSURE -> "Low light • EV boosted" to true
             CameraActionType.BOOST_SUBJECT_EXPOSURE -> "Subject in shadow • EV boosted" to true
             CameraActionType.KEEP_AUTO -> when {
+                decision.suggestedTip == TipCode.SIMPLIFY_BACKGROUND -> "Busy background • Simplify" to true
+                decision.suggestedTip == TipCode.MOVE_FABRIC_SHADOW -> "Harsh shadow • Move fabric" to true
                 mode == GuidanceMode.MATCH && hasRef -> "Ref locked • True colour" to false
                 metrics.sharpnessScore >= 0.35f && metrics.deviceStable -> "Balanced • Sharp" to false
                 else -> "Auto • Ready" to false

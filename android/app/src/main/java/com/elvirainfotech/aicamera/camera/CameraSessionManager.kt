@@ -10,6 +10,8 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -53,7 +55,9 @@ class CameraSessionManager(
     fun bindRearCamera(
         lifecycleOwner: LifecycleOwner,
         previewView: PreviewView,
+        enableNightExtension: Boolean = false,
         analyzer: ImageAnalysis.Analyzer,
+        onNightSupportDetected: (Boolean) -> Unit = {},
         onError: (String) -> Unit,
     ) {
         val sessionId = sessionCounter.incrementAndGet()
@@ -63,6 +67,20 @@ class CameraSessionManager(
                 val provider = future.get()
                 provider.unbindAll()
                 cameraProvider = provider
+
+                val baseSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                var finalSelector = baseSelector
+
+                runCatching {
+                    val extManager = ExtensionsManager.getInstanceAsync(context, provider).get()
+                    val nightSupported = extManager.isExtensionAvailable(baseSelector, ExtensionMode.NIGHT)
+                    onNightSupportDetected(nightSupported)
+                    if (enableNightExtension && nightSupported) {
+                        finalSelector = extManager.getExtensionEnabledCameraSelector(baseSelector, ExtensionMode.NIGHT)
+                    }
+                }.onFailure {
+                    onNightSupportDetected(false)
+                }
 
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
@@ -90,7 +108,7 @@ class CameraSessionManager(
 
                 activeCamera = provider.bindToLifecycle(
                     lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    finalSelector,
                     preview,
                     capture,
                     analysis,

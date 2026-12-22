@@ -188,6 +188,9 @@ class MainActivity : ComponentActivity() {
                             ghostAlpha = uiState.ghostAlpha,
                             sceneStatusLabel = uiState.sceneStatusLabel,
                             sceneIsAlert = uiState.sceneIsAlert,
+                            preferSilhouette = uiState.preferSilhouette,
+                            nightSupported = uiState.nightSupported,
+                            nightEnabled = uiState.nightEnabled,
                             tipsMuted = uiState.tipsMuted,
                             captureBusy = uiState.captureBusy,
                             setCount = uiState.captures.size,
@@ -195,7 +198,7 @@ class MainActivity : ComponentActivity() {
                             noticeMessage = uiState.noticeMessage,
                             cameraPreviewContent = {
                                 Box(modifier = Modifier.fillMaxSize()) {
-                                    key(bindTrigger) {
+                                    key(bindTrigger, uiState.nightEnabled) {
                                         AndroidView(
                                             modifier = Modifier.fillMaxSize(),
                                             factory = { ctx ->
@@ -213,8 +216,12 @@ class MainActivity : ComponentActivity() {
                                                     sessionManager.bindRearCamera(
                                                         lifecycleOwner = lifecycleOwner,
                                                         previewView = this,
+                                                        enableNightExtension = uiState.nightEnabled,
                                                         analyzer = { proxy ->
                                                             viewModel.onFrameAnalyzed(proxy, sessionManager)
+                                                        },
+                                                        onNightSupportDetected = { supported ->
+                                                            viewModel.onNightSupportDetected(supported)
                                                         },
                                                         onError = { msg -> viewModel.onCameraError(msg) },
                                                     )
@@ -250,6 +257,8 @@ class MainActivity : ComponentActivity() {
                             onDismissTip = { viewModel.dismissTip() },
                             onCycleGhostAlpha = { viewModel.cycleGhostAlpha() },
                             onClearReference = { viewModel.clearReference() },
+                            onToggleSilhouette = { viewModel.toggleSilhouette() },
+                            onToggleNight = { viewModel.toggleNightExtension() },
                             onRetryCamera = {
                                 viewModel.clearCameraError()
                                 bindTrigger++
@@ -271,12 +280,16 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("set") {
                         PhotoSetScreen(
+                            allSets = uiState.allSets,
+                            activeSetId = uiState.activeSet?.setId,
                             captures = uiState.captures,
                             selectedIds = uiState.selectedIds,
                             activeReferenceId = uiState.activeReference?.captureId,
                             exportBusy = uiState.exportBusy,
                             exportStatusMessage = uiState.exportStatusMessage,
                             failedCount = uiState.failedExportCount,
+                            onSelectSet = { viewModel.selectSet(it) },
+                            onCreateNewSet = { viewModel.createNewSet() },
                             onToggleSelect = { viewModel.toggleSelect(it) },
                             onSelectAll = { viewModel.selectAll() },
                             onSaveCopies = {

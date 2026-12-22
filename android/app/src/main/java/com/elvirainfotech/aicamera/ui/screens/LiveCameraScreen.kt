@@ -53,6 +53,9 @@ fun LiveCameraScreen(
     ghostAlpha: Float,
     sceneStatusLabel: String,
     sceneIsAlert: Boolean,
+    preferSilhouette: Boolean,
+    nightSupported: Boolean,
+    nightEnabled: Boolean,
     tipsMuted: Boolean,
     captureBusy: Boolean,
     setCount: Int,
@@ -66,6 +69,8 @@ fun LiveCameraScreen(
     onDismissTip: () -> Unit,
     onCycleGhostAlpha: () -> Unit,
     onClearReference: () -> Unit,
+    onToggleSilhouette: () -> Unit,
+    onToggleNight: () -> Unit,
     onRetryCamera: () -> Unit,
 ) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -90,11 +95,16 @@ fun LiveCameraScreen(
                 ghostAlpha = ghostAlpha,
                 sceneStatusLabel = sceneStatusLabel,
                 sceneIsAlert = sceneIsAlert,
+                preferSilhouette = preferSilhouette,
+                nightSupported = nightSupported,
+                nightEnabled = nightEnabled,
                 cameraError = cameraError,
                 noticeMessage = noticeMessage,
                 cameraPreviewContent = cameraPreviewContent,
                 onCycleGhostAlpha = onCycleGhostAlpha,
                 onClearReference = onClearReference,
+                onToggleSilhouette = onToggleSilhouette,
+                onToggleNight = onToggleNight,
                 onRetryCamera = onRetryCamera,
             )
             Column(
@@ -169,11 +179,16 @@ fun LiveCameraScreen(
                 ghostAlpha = ghostAlpha,
                 sceneStatusLabel = sceneStatusLabel,
                 sceneIsAlert = sceneIsAlert,
+                preferSilhouette = preferSilhouette,
+                nightSupported = nightSupported,
+                nightEnabled = nightEnabled,
                 cameraError = cameraError,
                 noticeMessage = noticeMessage,
                 cameraPreviewContent = cameraPreviewContent,
                 onCycleGhostAlpha = onCycleGhostAlpha,
                 onClearReference = onClearReference,
+                onToggleSilhouette = onToggleSilhouette,
+                onToggleNight = onToggleNight,
                 onRetryCamera = onRetryCamera,
             )
 
@@ -223,11 +238,16 @@ private fun PreviewViewport(
     ghostAlpha: Float,
     sceneStatusLabel: String,
     sceneIsAlert: Boolean,
+    preferSilhouette: Boolean,
+    nightSupported: Boolean,
+    nightEnabled: Boolean,
     cameraError: String?,
     noticeMessage: String?,
     cameraPreviewContent: @Composable BoxScope.() -> Unit,
     onCycleGhostAlpha: () -> Unit,
     onClearReference: () -> Unit,
+    onToggleSilhouette: () -> Unit,
+    onToggleNight: () -> Unit,
     onRetryCamera: () -> Unit,
 ) {
     var refBitmap by remember(referenceImagePath) { mutableStateOf<Bitmap?>(null) }
@@ -369,6 +389,55 @@ private fun PreviewViewport(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
+        }
+
+        // Optional scene-specific controls (Night extension & Sunset Silhouette) when not in Match mode
+        if (mode != GuidanceMode.MATCH && (nightSupported || preferSilhouette || sceneIsAlert)) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (nightSupported) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (nightEnabled) ElviraColors.MintAccent else ElviraColors.Surface.copy(alpha = 0.85f)
+                            )
+                            .clickable(onClick = onToggleNight)
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (nightEnabled) "Night ON" else "Night",
+                            color = if (nightEnabled) ElviraColors.MintInk else ElviraColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (preferSilhouette) ElviraColors.MintAccent else ElviraColors.Surface.copy(alpha = 0.85f)
+                        )
+                        .clickable(onClick = onToggleSilhouette)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (preferSilhouette) "Silhouette ON" else "Silhouette",
+                        color = if (preferSilhouette) ElviraColors.MintInk else ElviraColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
         }
 
         if (noticeMessage != null && cameraError == null) {

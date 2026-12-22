@@ -6,9 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,17 +28,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elvirainfotech.aicamera.data.CaptureEntity
+import com.elvirainfotech.aicamera.data.PhotoSetEntity
 import com.elvirainfotech.aicamera.ui.theme.ElviraColors
 import com.elvirainfotech.aicamera.ui.util.BitmapLoader
 
 @Composable
 fun PhotoSetScreen(
+    allSets: List<PhotoSetEntity>,
+    activeSetId: String?,
     captures: List<CaptureEntity>,
     selectedIds: Set<String>,
     activeReferenceId: String?,
     exportBusy: Boolean,
     exportStatusMessage: String?,
     failedCount: Int,
+    onSelectSet: (String) -> Unit,
+    onCreateNewSet: () -> Unit,
     onToggleSelect: (String) -> Unit,
     onSelectAll: () -> Unit,
     onSaveCopies: () -> Unit,
@@ -75,6 +82,53 @@ fun PhotoSetScreen(
                         .heightIn(min = 48.dp),
                 ) {
                     Text("Select all", color = ElviraColors.MintText, fontSize = 13.sp)
+                }
+            }
+        }
+
+        // Multiple product sets switcher + New set action
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(allSets, key = { it.setId }) { set ->
+                val isCurrent = set.setId == activeSetId
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isCurrent) ElviraColors.MintAccent else ElviraColors.Surface)
+                        .clickable { onSelectSet(set.setId) }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = set.title,
+                        color = if (isCurrent) ElviraColors.MintInk else ElviraColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+            item {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .border(1.dp, ElviraColors.MintText, RoundedCornerShape(999.dp))
+                        .clickable(onClick = onCreateNewSet)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "+ New set",
+                        color = ElviraColors.MintText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
             }
         }

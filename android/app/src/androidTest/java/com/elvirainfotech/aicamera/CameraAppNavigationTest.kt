@@ -46,6 +46,9 @@ class CameraAppNavigationTest {
                     ghostAlpha = 0.25f,
                     sceneStatusLabel = "Balanced • Sharp",
                     sceneIsAlert = false,
+                    preferSilhouette = false,
+                    nightSupported = false,
+                    nightEnabled = false,
                     tipsMuted = false,
                     captureBusy = false,
                     setCount = 0,
@@ -59,6 +62,8 @@ class CameraAppNavigationTest {
                     onDismissTip = {},
                     onCycleGhostAlpha = {},
                     onClearReference = {},
+                    onToggleSilhouette = {},
+                    onToggleNight = {},
                     onRetryCamera = {},
                 )
             }
@@ -73,12 +78,16 @@ class CameraAppNavigationTest {
         rule.setContent {
             ElviraCameraTheme {
                 PhotoSetScreen(
+                    allSets = emptyList(),
+                    activeSetId = null,
                     captures = emptyList(),
                     selectedIds = emptySet(),
                     activeReferenceId = null,
                     exportBusy = false,
                     exportStatusMessage = null,
                     failedCount = 0,
+                    onSelectSet = {},
+                    onCreateNewSet = {},
                     onToggleSelect = {},
                     onSelectAll = {},
                     onSaveCopies = {},

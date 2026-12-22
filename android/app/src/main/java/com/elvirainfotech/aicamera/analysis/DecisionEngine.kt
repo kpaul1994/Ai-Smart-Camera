@@ -21,6 +21,7 @@ enum class TipCode(val message: String?) {
     MOVE_FABRIC_SHADOW("Move the fabric out of the shadow."),
     TURN_TOWARDS_LIGHT("Turn towards the light."),
     MOVE_CLOSER("Move closer."),
+    SIMPLIFY_BACKGROUND("Simplify the background."),
 }
 
 data class SceneMetrics(
@@ -35,6 +36,8 @@ data class SceneMetrics(
     val subjectDetectionConfidence: Float,
     val deviceStable: Boolean,
     val thermalLevel: ThermalLevel = ThermalLevel.NONE,
+    val harshShadowScore: Float = 0f,
+    val backgroundClutterScore: Float = 0f,
 )
 
 data class LensCapabilities(
@@ -60,6 +63,7 @@ data class SceneInput(
     val activeReference: ReferenceTarget?,
     val captureBusy: Boolean,
     val lastStableSessionId: Long,
+    val preferSilhouette: Boolean = false,
 )
 
 data class DecisionOutput(
@@ -167,6 +171,23 @@ object DecisionEngine {
 
         val backlit = m.subjectLuminance < 0.38f && (m.backgroundLuminance - m.subjectLuminance) >= 0.24f
         if (reliable && backlit) {
+            if (input.preferSilhouette) {
+                val canReduce = canApply(CameraActionType.REDUCE_HIGHLIGHT_EXPOSURE, caps)
+                val targetEv = if (canReduce) (input.currentEv - 1).coerceIn(caps.exposureMinEv, caps.exposureMaxEv) else null
+                return DecisionOutput(
+                    action = if (canReduce) CameraActionType.REDUCE_HIGHLIGHT_EXPOSURE else CameraActionType.KEEP_AUTO,
+                    targetEv = targetEv,
+                    preferContinuousAf = caps.supportsContinuousAf,
+                    disableFlash = true,
+                    analysisIntervalMs = 200L,
+                    suggestedTip = TipCode.NONE,
+                    tipPriority = 0,
+                    sceneSignature = sig,
+                    reason = "Silhouette mode: exposing for bright sky.",
+                    suppressGuidance = true,
+                    fallbackToAuto = !canReduce,
+                )
+            }
             val safeBoost = canApply(CameraActionType.BOOST_SUBJECT_EXPOSURE, caps) && m.highlightClippingPct < 8f
             val targetEv = if (safeBoost) (input.currentEv + 1).coerceIn(caps.exposureMinEv, caps.exposureMaxEv) else null
             return DecisionOutput(
@@ -184,7 +205,7 @@ object DecisionEngine {
             )
         }
 
-        if (reliable && m.subjectLuminance < 0.36f) {
+        if (reliable && (m.subjectLuminance < 0.36f || m.harshShadowScore >= 0.30f)) {
             val safeBoost = canApply(CameraActionType.BOOST_SUBJECT_EXPOSURE, caps) && m.highlightClippingPct < 6f
             val targetEv = if (safeBoost) (input.currentEv + 1).coerceIn(caps.exposureMinEv, caps.exposureMaxEv) else null
             return DecisionOutput(
@@ -196,9 +217,25 @@ object DecisionEngine {
                 suggestedTip = TipCode.MOVE_FABRIC_SHADOW,
                 tipPriority = 75,
                 sceneSignature = sig,
-                reason = "Subject appears in shadow.",
+                reason = if (m.harshShadowScore >= 0.30f) "Harsh split shadow across subject." else "Subject appears in shadow.",
                 suppressGuidance = false,
                 fallbackToAuto = !safeBoost,
+            )
+        }
+
+        if (reliable && m.backgroundClutterScore >= 0.14f) {
+            return DecisionOutput(
+                action = CameraActionType.KEEP_AUTO,
+                targetEv = null,
+                preferContinuousAf = caps.supportsContinuousAf,
+                disableFlash = false,
+                analysisIntervalMs = 250L,
+                suggestedTip = TipCode.SIMPLIFY_BACKGROUND,
+                tipPriority = 60,
+                sceneSignature = sig,
+                reason = "Busy cluttered background around subject.",
+                suppressGuidance = false,
+                fallbackToAuto = true,
             )
         }
 
