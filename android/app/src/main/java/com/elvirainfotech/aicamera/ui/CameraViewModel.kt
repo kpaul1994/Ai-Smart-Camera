@@ -25,6 +25,9 @@ data class CameraUiState(
     val captureBusy: Boolean = false,
     val cameraError: String? = null,
     val noticeMessage: String? = null,
+    val sceneStatusLabel: String = "Analyzing scene...",
+    val sceneIsAlert: Boolean = false,
+    val ghostAlpha: Float = 0.25f,
     val activeSet: PhotoSetEntity? = null,
     val captures: List<CaptureEntity> = emptyList(),
     val activeReference: CaptureEntity? = null,
@@ -159,6 +162,23 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(cameraError = null) }
     }
 
+    fun cycleGhostAlpha() {
+        _uiState.update { state ->
+            val next = when {
+                state.ghostAlpha <= 0.05f -> 0.25f
+                state.ghostAlpha <= 0.30f -> 0.45f
+                else -> 0f
+            }
+            state.copy(ghostAlpha = next)
+        }
+    }
+
+    fun onStoragePermissionDenied() {
+        _uiState.update {
+            it.copy(exportStatusMessage = "Storage permission needed to save copies to Gallery.")
+        }
+    }
+
     fun onCameraError(message: String) {
         _uiState.update { it.copy(cameraError = message) }
     }
@@ -219,8 +239,40 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             tipsMuted = state.tipsMuted,
         )
 
-        if (promptState.visibleTip != state.visibleTip) {
-            _uiState.update { it.copy(visibleTip = promptState.visibleTip) }
+        val (statusLabel, isAlert) = formatSceneStatus(decision, metrics, state.mode, state.activeReference != null)
+
+        if (promptState.visibleTip != state.visibleTip ||
+            statusLabel != state.sceneStatusLabel ||
+            isAlert != state.sceneIsAlert
+        ) {
+            _uiState.update {
+                it.copy(
+                    visibleTip = promptState.visibleTip,
+                    sceneStatusLabel = statusLabel,
+                    sceneIsAlert = isAlert,
+                )
+            }
+        }
+    }
+
+    private fun formatSceneStatus(
+        decision: DecisionOutput,
+        metrics: SceneMetrics,
+        mode: GuidanceMode,
+        hasRef: Boolean,
+    ): Pair<String, Boolean> {
+        return when (decision.action) {
+            CameraActionType.THROTTLE_ANALYSIS -> "Thermal throttle • Capture ready" to true
+            CameraActionType.SHORTEN_EXPOSURE -> "Motion detected • Faster shutter" to true
+            CameraActionType.REDUCE_HIGHLIGHT_EXPOSURE,
+            CameraActionType.DISABLE_FLASH -> "Glare detected • EV adjusted" to true
+            CameraActionType.LOW_LIGHT_LONG_EXPOSURE -> "Low light • EV boosted" to true
+            CameraActionType.BOOST_SUBJECT_EXPOSURE -> "Subject in shadow • EV boosted" to true
+            CameraActionType.KEEP_AUTO -> when {
+                mode == GuidanceMode.MATCH && hasRef -> "Ref locked • True colour" to false
+                metrics.sharpnessScore >= 0.35f && metrics.deviceStable -> "Balanced • Sharp" to false
+                else -> "Auto • Ready" to false
+            }
         }
     }
 

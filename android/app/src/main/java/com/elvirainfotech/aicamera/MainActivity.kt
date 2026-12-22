@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.MotionEvent
@@ -85,6 +86,16 @@ class MainActivity : ComponentActivity() {
                     } else {
                         deniedOnce = true
                         permanentlyDenied = !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+                    }
+                }
+
+                val storagePermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        viewModel.saveCopies()
+                    } else {
+                        viewModel.onStoragePermissionDenied()
                     }
                 }
 
@@ -173,6 +184,10 @@ class MainActivity : ComponentActivity() {
                             guidanceText = guidanceText,
                             hasActiveTip = hasActiveTip,
                             hasActiveReference = uiState.activeReference != null,
+                            referenceImagePath = uiState.activeReference?.finalFilePath,
+                            ghostAlpha = uiState.ghostAlpha,
+                            sceneStatusLabel = uiState.sceneStatusLabel,
+                            sceneIsAlert = uiState.sceneIsAlert,
                             tipsMuted = uiState.tipsMuted,
                             captureBusy = uiState.captureBusy,
                             setCount = uiState.captures.size,
@@ -233,6 +248,7 @@ class MainActivity : ComponentActivity() {
                             onOpenSet = { navController.navigate("set") },
                             onTipsToggle = { viewModel.toggleTipsMuted() },
                             onDismissTip = { viewModel.dismissTip() },
+                            onCycleGhostAlpha = { viewModel.cycleGhostAlpha() },
                             onClearReference = { viewModel.clearReference() },
                             onRetryCamera = {
                                 viewModel.clearCameraError()
@@ -263,7 +279,18 @@ class MainActivity : ComponentActivity() {
                             failedCount = uiState.failedExportCount,
                             onToggleSelect = { viewModel.toggleSelect(it) },
                             onSelectAll = { viewModel.selectAll() },
-                            onSaveCopies = { viewModel.saveCopies() },
+                            onSaveCopies = {
+                                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                                    ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                } else {
+                                    viewModel.saveCopies()
+                                }
+                            },
                             onRetryFailed = { viewModel.retryFailedExports() },
                             onAddAnotherPhoto = { navController.popBackStack("camera", false) },
                             onDeleteSelected = { viewModel.deleteSelected() },

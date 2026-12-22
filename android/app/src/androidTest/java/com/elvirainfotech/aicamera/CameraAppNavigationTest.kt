@@ -42,6 +42,10 @@ class CameraAppNavigationTest {
                     guidanceText = "1×",
                     hasActiveTip = false,
                     hasActiveReference = false,
+                    referenceImagePath = null,
+                    ghostAlpha = 0.25f,
+                    sceneStatusLabel = "Balanced • Sharp",
+                    sceneIsAlert = false,
                     tipsMuted = false,
                     captureBusy = false,
                     setCount = 0,
@@ -53,6 +57,7 @@ class CameraAppNavigationTest {
                     onOpenSet = {},
                     onTipsToggle = {},
                     onDismissTip = {},
+                    onCycleGhostAlpha = {},
                     onClearReference = {},
                     onRetryCamera = {},
                 )

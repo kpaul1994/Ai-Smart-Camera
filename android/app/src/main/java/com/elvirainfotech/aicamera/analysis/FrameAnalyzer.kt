@@ -90,7 +90,7 @@ class FrameAnalyzer {
         val subjectLum = if (centerCount > 0) centerSum / centerCount else 0.5f
         val bgLum = if (borderCount > 0) borderSum / borderCount else subjectLum
         val overall = if (totalSamples > 0) (centerSum + borderSum) / totalSamples else 0.5f
-        val clipPct = if (totalSamples > 0) clipped.toFloat() / totalSamples else 0f
+        val clipPct = if (totalSamples > 0) (clipped.toFloat() / totalSamples) * 100f else 0f
         val sharpness = if (gradientCount > 0) (gradientSum / gradientCount) * 4f else 0.5f
 
         val currentArr = centerSamples.toFloatArray()

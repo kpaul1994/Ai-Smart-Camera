@@ -1,7 +1,9 @@
 package com.elvirainfotech.aicamera.ui.screens
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,15 +14,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -30,11 +35,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elvirainfotech.aicamera.analysis.GuidanceMode
 import com.elvirainfotech.aicamera.ui.theme.ElviraColors
+import com.elvirainfotech.aicamera.ui.util.BitmapLoader
+import kotlin.math.roundToInt
 
 /**
  * Shared live camera screen for F02 (Auto), F03 (Guided), and F05 (Match reference).
  * Adapts to portrait and landscape (176 dp right-hand rail) per DESIGN.md.
- * Reference outline is strictly drawn in the Compose Canvas overlay layer and never baked into saved JPEGs.
+ * Reference ghost & outline are strictly drawn in the Compose UI overlay layer and never baked into saved JPEGs.
  */
 @Composable
 fun LiveCameraScreen(
@@ -42,6 +49,10 @@ fun LiveCameraScreen(
     guidanceText: String,
     hasActiveTip: Boolean,
     hasActiveReference: Boolean,
+    referenceImagePath: String?,
+    ghostAlpha: Float,
+    sceneStatusLabel: String,
+    sceneIsAlert: Boolean,
     tipsMuted: Boolean,
     captureBusy: Boolean,
     setCount: Int,
@@ -53,6 +64,7 @@ fun LiveCameraScreen(
     onOpenSet: () -> Unit,
     onTipsToggle: () -> Unit,
     onDismissTip: () -> Unit,
+    onCycleGhostAlpha: () -> Unit,
     onClearReference: () -> Unit,
     onRetryCamera: () -> Unit,
 ) {
@@ -74,9 +86,14 @@ fun LiveCameraScreen(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 mode = mode,
                 hasActiveReference = hasActiveReference,
+                referenceImagePath = referenceImagePath,
+                ghostAlpha = ghostAlpha,
+                sceneStatusLabel = sceneStatusLabel,
+                sceneIsAlert = sceneIsAlert,
                 cameraError = cameraError,
                 noticeMessage = noticeMessage,
                 cameraPreviewContent = cameraPreviewContent,
+                onCycleGhostAlpha = onCycleGhostAlpha,
                 onClearReference = onClearReference,
                 onRetryCamera = onRetryCamera,
             )
@@ -148,9 +165,14 @@ fun LiveCameraScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 mode = mode,
                 hasActiveReference = hasActiveReference,
+                referenceImagePath = referenceImagePath,
+                ghostAlpha = ghostAlpha,
+                sceneStatusLabel = sceneStatusLabel,
+                sceneIsAlert = sceneIsAlert,
                 cameraError = cameraError,
                 noticeMessage = noticeMessage,
                 cameraPreviewContent = cameraPreviewContent,
+                onCycleGhostAlpha = onCycleGhostAlpha,
                 onClearReference = onClearReference,
                 onRetryCamera = onRetryCamera,
             )
@@ -197,18 +219,46 @@ private fun PreviewViewport(
     modifier: Modifier,
     mode: GuidanceMode,
     hasActiveReference: Boolean,
+    referenceImagePath: String?,
+    ghostAlpha: Float,
+    sceneStatusLabel: String,
+    sceneIsAlert: Boolean,
     cameraError: String?,
     noticeMessage: String?,
     cameraPreviewContent: @Composable BoxScope.() -> Unit,
+    onCycleGhostAlpha: () -> Unit,
     onClearReference: () -> Unit,
     onRetryCamera: () -> Unit,
 ) {
+    var refBitmap by remember(referenceImagePath) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(referenceImagePath) {
+        refBitmap = if (referenceImagePath != null) {
+            BitmapLoader.loadScaledBitmap(referenceImagePath, maxDimensionPx = 960)
+        } else {
+            null
+        }
+    }
+
     Box(
         modifier = modifier.background(Color.Black),
     ) {
         cameraPreviewContent()
 
+        // Match reference UI-only overlay: translucent ghost + dashed guide
         if (mode == GuidanceMode.MATCH && hasActiveReference) {
+            val loadedRef = refBitmap
+            if (loadedRef != null && ghostAlpha > 0.01f) {
+                Image(
+                    bitmap = loadedRef.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(ghostAlpha),
+                )
+            }
+
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val ovalW = size.width * 0.72f
                 val ovalH = size.height * 0.44f
@@ -223,24 +273,102 @@ private fun PreviewViewport(
                 )
             }
 
-            Box(
+            if (loadedRef != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(12.dp)
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.5.dp, ElviraColors.MintAccent, RoundedCornerShape(10.dp)),
+                ) {
+                    Image(
+                        bitmap = loadedRef.asImageBitmap(),
+                        contentDescription = "Active reference thumbnail",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Text(
+                        text = "REF",
+                        color = ElviraColors.MintInk,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(ElviraColors.MintAccent)
+                            .padding(vertical = 1.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(12.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(ElviraColors.Surface.copy(alpha = 0.88f))
-                    .clickable(onClick = onClearReference)
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "Clear guide",
-                    color = ElviraColors.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                val ghostPct = (ghostAlpha * 100f).roundToInt()
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(ElviraColors.Surface.copy(alpha = 0.88f))
+                        .clickable(onClick = onCycleGhostAlpha)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (ghostPct == 0) "Ghost off" else "Ghost $ghostPct%",
+                        color = ElviraColors.MintText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(ElviraColors.Surface.copy(alpha = 0.88f))
+                        .clickable(onClick = onClearReference)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Clear",
+                        color = ElviraColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
+        }
+
+        // Live on-device scene intelligence telemetry pill
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(ElviraColors.Background.copy(alpha = 0.82f))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (sceneIsAlert) ElviraColors.WarnText else ElviraColors.MintAccent),
+            )
+            Text(
+                text = sceneStatusLabel,
+                color = if (sceneIsAlert) ElviraColors.WarnText else ElviraColors.TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
 
         if (noticeMessage != null && cameraError == null) {

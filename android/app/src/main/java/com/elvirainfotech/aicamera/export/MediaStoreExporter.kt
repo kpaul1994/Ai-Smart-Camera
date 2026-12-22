@@ -23,7 +23,7 @@ data class ExportBatchSummary(
 ) {
     val statusMessage: String
         get() = if (failed == 0) {
-            if (total == 1) "1 copy saved." else "$succeeded of $total saved."
+            if (total == 1) "1 copy saved to Pictures/ElviraAICamera." else "$succeeded of $total saved to Pictures/ElviraAICamera."
         } else {
             "$succeeded of $total saved. Retry $failed."
         }
@@ -74,15 +74,25 @@ class MediaStoreExporter(
             val resolver = context.contentResolver
             var insertedUri: Uri? = null
             try {
+                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+                val nowMs = System.currentTimeMillis()
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "elvira_${capture.captureId.take(8)}.jpg")
                     put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.DATE_ADDED, nowMs / 1000L)
+                    put(MediaStore.Images.Media.DATE_MODIFIED, nowMs / 1000L)
+                    put(MediaStore.Images.Media.DATE_TAKEN, nowMs)
+                    put(MediaStore.Images.Media.SIZE, sourceFile.length())
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ElviraAICamera")
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
                 }
-                insertedUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                insertedUri = resolver.insert(collection, values)
                     ?: throw IllegalStateException("MediaStore insert returned null")
 
                 resolver.openOutputStream(insertedUri)?.use { out ->
