@@ -2,6 +2,7 @@ package com.elvirainfotech.aicamera.export
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -20,12 +21,14 @@ data class ExportBatchSummary(
     val total: Int,
     val succeeded: Int,
     val failed: Int,
+    val firstError: String? = null,
 ) {
     val statusMessage: String
         get() = if (failed == 0) {
-            if (total == 1) "1 copy saved to Pictures/ElviraAICamera." else "$succeeded of $total saved to Pictures/ElviraAICamera."
+            if (total == 1) "1 copy saved to Gallery (DCIM/ElviraAICamera)." else "$succeeded of $total saved to Gallery (DCIM/ElviraAICamera)."
         } else {
-            "$succeeded of $total saved. Retry $failed."
+            val reason = if (!firstError.isNullOrBlank()) " ($firstError)" else ""
+            "$succeeded of $total saved. Retry $failed.$reason"
         }
 }
 
@@ -46,6 +49,7 @@ class MediaStoreExporter(
 
         var succeeded = 0
         var failed = 0
+        var firstError: String? = null
 
         for (capture in captures) {
             val prev = existingByCapture[capture.captureId]
@@ -88,7 +92,7 @@ class MediaStoreExporter(
                     put(MediaStore.Images.Media.DATE_TAKEN, nowMs)
                     put(MediaStore.Images.Media.SIZE, sourceFile.length())
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ElviraAICamera")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/ElviraAICamera")
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
                 }
@@ -102,6 +106,8 @@ class MediaStoreExporter(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val doneValues = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                     resolver.update(insertedUri, doneValues, null, null)
+                } else {
+                    MediaScannerConnection.scanFile(context, arrayOf(sourceFile.absolutePath), arrayOf("image/jpeg"), null)
                 }
 
                 dao.upsertExportReceipt(
@@ -133,9 +139,10 @@ class MediaStoreExporter(
                     )
                 )
                 failed++
+                if (firstError == null) firstError = e.message
             }
         }
 
-        ExportBatchSummary(batchId, captures.size, succeeded, failed)
+        ExportBatchSummary(batchId, captures.size, succeeded, failed, firstError)
     }
 }
