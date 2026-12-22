@@ -18,10 +18,13 @@ class DecisionEngineTest {
         subjectDetectionConfidence: Float = 0.85f,
         deviceStable: Boolean = true,
         thermalLevel: ThermalLevel = ThermalLevel.NONE,
+        harshShadowScore: Float = 0f,
+        backgroundClutterScore: Float = 0f,
     ) = SceneMetrics(
         sessionId, subjectLuminance, backgroundLuminance, overallBrightness,
         highlightClippingPct, motionDelta, sharpnessScore, subjectAreaRatio,
         subjectDetectionConfidence, deviceStable, thermalLevel,
+        harshShadowScore, backgroundClutterScore,
     )
 
     private fun baseCaps(
