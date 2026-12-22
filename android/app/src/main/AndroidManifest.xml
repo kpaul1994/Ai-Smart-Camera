@@ -16,7 +16,7 @@
         android:fullBackupContent="@xml/full_backup_content"
         android:label="Elvira AI Camera"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.ElviraCamera">
 
         <activity
             android:name=".MainActivity"

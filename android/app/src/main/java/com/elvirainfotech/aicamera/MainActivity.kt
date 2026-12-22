@@ -43,6 +43,7 @@ import com.elvirainfotech.aicamera.ui.screens.CameraAccessScreen
 import com.elvirainfotech.aicamera.ui.screens.LiveCameraScreen
 import com.elvirainfotech.aicamera.ui.screens.PhotoSetScreen
 import com.elvirainfotech.aicamera.ui.screens.ReviewShotScreen
+import com.elvirainfotech.aicamera.ui.screens.SplashScreen
 import com.elvirainfotech.aicamera.ui.theme.ElviraCameraTheme
 import com.elvirainfotech.aicamera.ui.theme.ElviraColors
 import kotlinx.coroutines.delay
@@ -116,8 +117,18 @@ class MainActivity : ComponentActivity() {
 
                 NavHost(
                     navController = navController,
-                    startDestination = if (hasPermission) "camera" else "access",
+                    startDestination = "splash",
                 ) {
+                    composable("splash") {
+                        SplashScreen(
+                            onFinished = {
+                                val next = if (hasPermission) "camera" else "access"
+                                navController.navigate(next) {
+                                    popUpTo("splash") { inclusive = true }
+                                }
+                            },
+                        )
+                    }
                     composable("access") {
                         CameraAccessScreen(
                             isDenied = deniedOnce,

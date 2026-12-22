@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ElviraCamera" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/elvira_bg</item>
+        <item name="android:statusBarColor">@color/elvira_bg</item>
+        <item name="android:navigationBarColor">@color/elvira_bg</item>
+    </style>
+
+    <color name="elvira_bg">#0E2427</color>
+</resources>
